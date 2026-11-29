@@ -1715,9 +1715,9 @@ class AiIntegrationServiceProvider extends ServiceProvider
             $body,
         );
 
-        if ($result['status'] == 'success' && is_string($result['data'] ?? null)) {
-            $result['data'] = self::removeIntroduction($result['data'], (string)$body);
-        }
+        // if ($result['status'] == 'success' && is_string($result['data'] ?? null)) {
+        //     $result['data'] = self::removeIntroduction($result['data'], (string)$body);
+        // }
 
         return $result;
     }
@@ -1725,7 +1725,7 @@ class AiIntegrationServiceProvider extends ServiceProvider
     // Some models start the result with an introduction ending with a colon
     // ("Here is the improved text:"), despite the instructions.
     // It is removed if the original text does not start the same way.
-    public static function removeIntroduction($text, $original)
+    /*public static function removeIntroduction($text, $original)
     {
         if (self::firstLine($text) === '' || mb_substr(self::firstLine($text), -1) !== ':'
             || mb_substr(self::firstLine($original), -1) === ':'
@@ -1733,14 +1733,16 @@ class AiIntegrationServiceProvider extends ServiceProvider
             return $text;
         }
 
-        $result = preg_replace('#^\s*(?:<(p|div)\b[^>]*>)?[^<\r\n]*:\s*(?:</(?:p|div)>|<br\s*/?>|\R)+#iu', '', $text, 1);
+        $result = preg_replace('#^\s*(?:<(p|div)\b[^>]*>)?[^<\r\n]*:\s*(?:</(?:p|div)>|<br\s*
+        /?>|\R)+#iu', '', $text, 1);
 
         return trim($result) !== '' ? trim($result) : $text;
     }
 
     public static function firstLine($text)
     {
-        $text = preg_replace('#<br\s*/?>|</(?:p|div|li|h\d)>#i', "\n", (string)$text);
+        $text = preg_replace('#<br\s*
+        /?>|</(?:p|div|li|h\d)>#i', "\n", (string)$text);
         $text = html_entity_decode(strip_tags($text), ENT_QUOTES | ENT_HTML5, 'UTF-8');
 
         foreach (preg_split('/\R/u', $text) as $line) {
@@ -1751,7 +1753,7 @@ class AiIntegrationServiceProvider extends ServiceProvider
         }
 
         return '';
-    }
+    }*/
 
     // Removes ```json\n{...}\n``` before decoding.
     public static function jsonDecode($json)
