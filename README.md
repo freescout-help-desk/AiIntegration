@@ -18,6 +18,7 @@ Google's Gemini offers [API keys](https://aistudio.google.com/api-keys) with rel
 * Making replies more professional (checking spelling, grammar, etc).
 * Automatic conversation Priority detection.
 * Automatic Spam filtering (via [Spam Filter Module](https://freescout.net/module/spam-filter/)).
+* Translating messages (via [Ticket Translator Module](https://freescout.net/module/ticket-translator/)).
 
 ## Screenshots
 
