@@ -1373,6 +1373,10 @@ class AiIntegrationServiceProvider extends ServiceProvider
      *                                the conversations which do not need to be analyzed;
      * - instructions (callable)    - function(): string[] - lines of the prompt describing the JSON field;
      * - needs (array, optional)    - additional data passed to AI: 'headers' - email headers;
+     * - max_tokens (int, optional) - the analyzer needs this number of tokens in the AI response
+     *                                (the default limit is used if it is greater);
+     * - store (bool, optional)     - false: do not store the value in the conversation meta
+     *                                (for big values which are saved by the analyzer itself in apply());
      * - validate (callable)        - function($value): mixed - normalized value or null if the value is not valid
      *                                (false is a valid value);
      * - apply (callable, optional) - function($conversation, $value, $results, $thread) - applies the result.
@@ -1505,9 +1509,11 @@ class AiIntegrationServiceProvider extends ServiceProvider
 
         $extra = [];
         $needs = [];
+        $max_tokens = 0;
         foreach ($analyzers as $analyzer) {
             $extra = array_merge($extra, array_values((array)call_user_func($analyzer['instructions'])));
             $needs = array_merge($needs, (array)($analyzer['needs'] ?? []));
+            $max_tokens = max($max_tokens, (int)($analyzer['max_tokens'] ?? 0));
         }
         array_unshift($extra, 'return reply in JSON format; JSON should contain only the following fields: '.implode(', ', array_keys($analyzers)));
 
@@ -1516,7 +1522,9 @@ class AiIntegrationServiceProvider extends ServiceProvider
         try {
             $result = self::apiChatCompletions(
                 self::prepareInstructions('new_ticket', $extra),
-                ['conversation' => self::newTicketContext($conversation, $thread, $customer, $needs)]
+                ['conversation' => self::newTicketContext($conversation, $thread, $customer, $needs)],
+                [],
+                $max_tokens ? max(self::getMaxTokens(), $max_tokens) : null
             );
         } finally {
             self::$request_options = [];
@@ -1557,7 +1565,9 @@ class AiIntegrationServiceProvider extends ServiceProvider
         // (for example, the conversation has been marked as spam): their results are not saved.
         $applied = [];
         foreach ($results as $key => $value) {
-            $applied[$key] = $value;
+            if (($analyzers[$key]['store'] ?? true) !== false) {
+                $applied[$key] = $value;
+            }
             if (!is_callable($analyzers[$key]['apply'] ?? null)) {
                 continue;
             }
@@ -1849,13 +1859,81 @@ class AiIntegrationServiceProvider extends ServiceProvider
             $extra = array_merge(self::$required_draft_instructions, $extra);
             $instructions = $base.'. '.implode('. ', $extra);
         } else {
-            $instructions = implode('. ', array_merge(self::$system_instructions[$type], $extra));
+            $instructions = implode('. ', array_merge(self::getSystemInstructions()[$type] ?? [], $extra));
         }
         $instructions = strtr($instructions, [
             ':user_locale' => self::userLanguageName()
         ]);
 
         return $instructions;
+    }
+
+    /**
+     * System instructions by type: built-in ones and the ones added by other modules
+     * via the "aiintegration.system_instructions" filter.
+     * Modules can only add new types (use the module alias as a prefix, for example "tickettranslator_translate"):
+     * the built-in instructions can not be replaced.
+     *
+     * Filter: function(array $instructions): array - array of 'type' => [lines of the instructions].
+     */
+    public static function getSystemInstructions()
+    {
+        $instructions = self::$system_instructions;
+
+        $added = \Eventy::filter('aiintegration.system_instructions', []);
+        if (is_array($added)) {
+            foreach ($added as $type => $lines) {
+                if (!is_string($type) || !preg_match('/^[a-z0-9_]+$/', $type)
+                    || isset($instructions[$type]) || !is_array($lines)
+                ) {
+                    continue;
+                }
+                $instructions[$type] = array_values(array_filter($lines, 'is_string'));
+            }
+        }
+
+        return $instructions;
+    }
+
+    /**
+     * Universal request to AI for other modules.
+     *
+     * @param string       $type         Type of the system instructions (see getSystemInstructions()).
+     * @param string|array $user_prompt  Text or array (sent as JSON).
+     * @param array        $extra        Additional lines of the system instructions.
+     * @param array        $options      timeout (seconds), max_attempts, max_tokens, images.
+     *
+     * @return array ['status' => 'success', 'data' => string|array] or ['status' => 'error', 'msg' => string].
+     *               The data is a decoded JSON if the AI has returned JSON.
+     */
+    public static function complete($type, $user_prompt, $extra = [], $options = [])
+    {
+        if (!self::isActive()) {
+            return [
+                'status' => 'error',
+                'msg' => 'AI Integration is not active',
+            ];
+        }
+
+        $request_options = [];
+        foreach (['timeout', 'max_attempts'] as $option) {
+            if (!empty($options[$option])) {
+                $request_options[$option] = (int)$options[$option];
+            }
+        }
+
+        $previous_options = self::$request_options;
+        self::$request_options = array_merge($previous_options, $request_options);
+        try {
+            return self::apiChatCompletions(
+                self::prepareInstructions($type, (array)$extra),
+                $user_prompt,
+                (array)($options['images'] ?? []),
+                !empty($options['max_tokens']) ? (int)$options['max_tokens'] : null
+            );
+        } finally {
+            self::$request_options = $previous_options;
+        }
     }
 
     public static function userLanguageName()
