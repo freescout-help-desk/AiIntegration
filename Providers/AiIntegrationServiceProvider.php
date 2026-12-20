@@ -967,7 +967,8 @@ class AiIntegrationServiceProvider extends ServiceProvider
             $response = self::apiRequest(self::METHOD_CHAT, $data);
 
             $msg = '';
-            if (empty($response['choices'][0]['message']['content'])) {
+            $response_text = self::getMessageText($response['choices'][0]['message']['content'] ?? '');
+            if ($response_text === '') {
                 // Do not log the request itself: it contains the conversation and the agent's instructions.
                 $msg = 'Response: '.json_encode($response).' Model: '.$data['model'].' '.self::getMaxTokensParam().': '.$max_tokens;
             }
@@ -982,7 +983,7 @@ class AiIntegrationServiceProvider extends ServiceProvider
             ];
         }
 
-        $data = $response['choices'][0]['message']['content'] ?? '';
+        $data = $response_text;
         $data_decoded = null;
         if ($data) {
             $data_decoded = self::jsonDecode($data, true);
@@ -2172,8 +2173,43 @@ class AiIntegrationServiceProvider extends ServiceProvider
         ];
     }
 
+    /**
+     * Some providers (for example Mistral reasoning models) return message content
+     * as an array of blocks (thinking, text, ...) instead of a plain string.
+     * Returns only the text of the answer, ignoring thinking and other blocks.
+     */
+    public static function getMessageText($content)
+    {
+        if (is_string($content)) {
+            return $content;
+        }
+        if (!is_array($content)) {
+            return '';
+        }
+        // Single block passed instead of a list of blocks.
+        if (isset($content['type']) || isset($content['text'])) {
+            $content = [$content];
+        }
+        $text = '';
+        foreach ($content as $block) {
+            if (is_string($block)) {
+                $text .= $block;
+            } elseif (is_array($block)
+                && (!isset($block['type']) || $block['type'] == 'text' || $block['type'] == 'output_text')
+                && isset($block['text'])
+                && is_string($block['text'])
+            ) {
+                $text .= $block['text'];
+            }
+        }
+        return $text;
+    }
+
     public static function removeThinkingTags($text)
     {
+        if (is_array($text)) {
+            $text = self::getMessageText($text);
+        }
         if (empty($text)) {
             return $text;
         }
